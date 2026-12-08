@@ -1,3 +1,4 @@
+
 name: FonSy Exploit Offline
 
 on:
@@ -26,6 +27,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       full_version: ${{ steps.version.outputs.full_version }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,7 +42,9 @@ jobs:
             echo "Error: empty version"
             exit 1
           fi
+
           TAG="v${FULL}"
+
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
             if [ "$TAG" != "v${FULL}" ]; then
@@ -50,6 +54,7 @@ jobs:
           elif [ -n "${{ inputs.tag }}" ]; then
             TAG="${{ inputs.tag }}"
           fi
+
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "full_version=${FULL}" >> "$GITHUB_OUTPUT"
           echo "Building PS5-LiteJB ${TAG} (${FULL})"
@@ -60,9 +65,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential clang-18 lld-18 llvm-18 make python3 \
             python3-pyelftools librsvg2-bin xxd wget curl unzip openssl ca-certificates
+
           sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
           sudo ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++
           sudo ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
+
           echo "LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config" >> "$GITHUB_ENV"
 
       - name: Install PS5 Payload SDK
@@ -72,12 +79,16 @@ jobs:
           SDK_URL="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
             https://api.github.com/repos/ps5-payload-dev/sdk/releases/latest | \
             python3 -c "import sys,json; d=json.load(sys.stdin); print(next(a['browser_download_url'] for a in d['assets'] if a['name']=='ps5-payload-sdk.zip'))")"
+
           curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
+
           sudo mkdir -p /opt
           sudo unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d /opt
           sudo chown -R "$(id -u):$(id -g)" /opt/ps5-payload-sdk
+
           echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> "$GITHUB_ENV"
           echo "/opt/ps5-payload-sdk/bin" >> "$GITHUB_PATH"
+
           /opt/ps5-payload-sdk/bin/prospero-clang --version
 
       - name: Build static libmicrohttpd for PS5 SDK
@@ -87,9 +98,14 @@ jobs:
       - name: Build ELF, PC Host, and run tests
         run: |
           set -euo pipefail
+
           FULL="${{ steps.version.outputs.full_version }}"
           export BUILD_VERSION="$FULL"
+
+          # Fix permissions before executing download_deps.sh
+          chmod +x tools/download_deps.sh
           ./tools/download_deps.sh
+
           make clean all
           cp installer.elf "PS5_LiteJB_v${FULL}.elf"
           make host HOST_PAYLOAD="PS5_LiteJB_v${FULL}.elf"
@@ -111,6 +127,7 @@ jobs:
   build-windows:
     needs: build-linux
     runs-on: windows-latest
+
     steps:
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -141,6 +158,7 @@ jobs:
   create-release:
     needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -164,6 +182,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+
           TAG="${{ needs.build-linux.outputs.tag }}"
           FULL="${{ needs.build-linux.outputs.full_version }}"
           REPO="${{ github.repository }}"
@@ -173,16 +192,24 @@ jobs:
           EXE="ps5-litejb-host_v${FULL}.exe"
 
           sha256sum "$ELF" "$PY" "$EXE" > SHA256SUMS.txt
+
           python3 - "$TAG" "$FULL" "$REPO" <<'PY'
           import re, sys
 
           tag, full, repo = sys.argv[1], sys.argv[2], sys.argv[3]
+
           elf = f"PS5_LiteJB_v{full}.elf"
           py = f"ps5-litejb-host_v{full}.py"
           exe = f"ps5-litejb-host_v{full}.exe"
 
           changelog = open("CHANGELOG.md", encoding="utf-8").read()
-          m = re.search(rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.S | re.M)
+
+          m = re.search(
+              rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              changelog,
+              re.S | re.M
+          )
+
           notes = m.group(1).strip() if m else f"Automated release for {tag}"
           sums = open("SHA256SUMS.txt", encoding="utf-8").read().strip()
 
@@ -206,8 +233,9 @@ jobs:
               "```",
               sums,
               "```",
-              "",
+              ""
           ])
+
           open("release_body.md", "w", encoding="utf-8").write(body)
           PY
 
